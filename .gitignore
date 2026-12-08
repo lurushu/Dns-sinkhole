@@ -1,0 +1,9 @@
+__pycache__/
+.venv/
+data/*.db
+data/compiled_blocklist.txt
+data/*.db-wal
+data/*.db-shm
+data/*.log*
+data/*.tmp
+.pytest_cache/

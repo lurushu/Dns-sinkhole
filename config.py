@@ -1,0 +1,84 @@
+"""config.yaml dosyasını okuyup doğrulanmış bir Config nesnesine çevirir."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+BASE_DIR = Path(__file__).resolve().parent
+DEFAULT_CONFIG = BASE_DIR / "config.yaml"
+
+
+@dataclass(frozen=True)
+class Config:
+    hosts: tuple[str, ...]
+    port: int
+    upstream_host: str
+    upstream_port: int
+    doh_url: str
+    doh_bootstrap_ips: tuple[str, ...]
+    udp_timeout: float
+    doh_timeout: float
+    cache_size: int
+    cache_max_ttl: int
+    sinkhole_ttl: int
+    blocklist_sources: tuple[str, ...]
+    whitelist_path: Path
+    custom_blocklist_path: Path
+    compiled_blocklist_path: Path
+    database_path: Path
+    log_path: Path
+
+
+def _split_host_port(value: str, default_port: int) -> tuple[str, int]:
+    """'1.1.1.1:53', '1.1.1.1', '[::1]:53' ve '::1' biçimlerini ayırır."""
+    value = value.strip()
+    if value.startswith("["):
+        host, _, rest = value[1:].partition("]")
+        return host, int(rest.lstrip(":") or default_port)
+    if value.count(":") == 1:
+        host, port = value.split(":")
+        return host, int(port)
+    return value, default_port
+
+
+def load_config(path: Path | str = DEFAULT_CONFIG) -> Config:
+    path = Path(path).resolve()
+    with path.open(encoding="utf-8") as handle:
+        raw = yaml.safe_load(handle) or {}
+
+    server = raw.get("server") or {}
+    upstream = raw.get("upstream") or {}
+    cache = raw.get("cache") or {}
+    blocking = raw.get("blocking") or {}
+    files = raw.get("files") or {}
+
+    hosts = server.get("host", "127.0.0.1")
+    if isinstance(hosts, str):
+        hosts = [hosts]
+    upstream_host, upstream_port = _split_host_port(str(upstream.get("primary", "1.1.1.1:53")), 53)
+
+    def file_path(key: str, default: str) -> Path:
+        return path.parent / files.get(key, default)
+
+    return Config(
+        hosts=tuple(hosts),
+        port=int(server.get("port", 5353)),
+        upstream_host=upstream_host,
+        upstream_port=upstream_port,
+        doh_url=upstream.get("doh_url", "https://cloudflare-dns.com/dns-query"),
+        doh_bootstrap_ips=tuple(upstream.get("doh_bootstrap_ips") or ()),
+        udp_timeout=float(upstream.get("udp_timeout", 1.5)),
+        doh_timeout=float(upstream.get("doh_timeout", 4.0)),
+        cache_size=int(cache.get("size", 10000)),
+        cache_max_ttl=int(cache.get("max_ttl", 86400)),
+        sinkhole_ttl=int(blocking.get("sinkhole_ttl", 60)),
+        blocklist_sources=tuple(raw.get("blocklist_sources") or ()),
+        whitelist_path=file_path("whitelist", "whitelist.txt"),
+        custom_blocklist_path=file_path("custom_blocklist", "custom_blocklist.txt"),
+        compiled_blocklist_path=file_path("compiled_blocklist", "data/compiled_blocklist.txt"),
+        database_path=file_path("database", "data/dns_logs.db"),
+        log_path=file_path("log_file", "data/server.log"),
+    )

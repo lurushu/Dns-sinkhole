@@ -1,0 +1,34 @@
+server:
+  # Tek adres ya da liste: ["127.0.0.1", "::1"]
+  host: 127.0.0.1
+  port: 5353
+
+upstream:
+  primary: 1.1.1.1:53
+  doh_url: https://cloudflare-dns.com/dns-query
+  # DoH sunucusuna doğrudan bu IP'lerle bağlanılır. Sistem DNS'i bu sunucuyu
+  # gösterirken "cloudflare-dns.com" adını kendimize sormamak için gereklidir.
+  doh_bootstrap_ips: [1.1.1.1, 1.0.0.1]
+  udp_timeout: 1.5
+  doh_timeout: 4.0
+
+cache:
+  size: 10000
+  max_ttl: 86400
+
+blocking:
+  # Engellenen yanıtların istemcide tutulacağı süre (saniye)
+  sinkhole_ttl: 60
+
+# Oyun dostu listeler
+blocklist_sources:
+  - https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt
+  - https://small.oisd.nl/domainswild2
+
+# Göreli yollar bu dosyanın bulunduğu klasöre göredir
+files:
+  whitelist: whitelist.txt
+  custom_blocklist: custom_blocklist.txt
+  compiled_blocklist: data/compiled_blocklist.txt
+  database: data/dns_logs.db
+  log_file: data/server.log

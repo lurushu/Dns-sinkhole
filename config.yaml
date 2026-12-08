@@ -1,7 +1,8 @@
 server:
   # Tek adres ya da liste: ["127.0.0.1", "::1"]
   host: 127.0.0.1
-  port: 5353
+  # 5353 Windows'ta mDNS'e ayrılmıştır
+  port: 5354
 
 upstream:
   primary: 1.1.1.1:53
@@ -9,7 +10,8 @@ upstream:
   # DoH sunucusuna doğrudan bu IP'lerle bağlanılır. Sistem DNS'i bu sunucuyu
   # gösterirken "cloudflare-dns.com" adını kendimize sormamak için gereklidir.
   doh_bootstrap_ips: [1.1.1.1, 1.0.0.1]
-  udp_timeout: 1.5
+  # UDP 53 engelliyse bu süre sonunda DoH'a geçilir
+  udp_timeout: 1.0
   doh_timeout: 4.0
 
 cache:

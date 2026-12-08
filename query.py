@@ -1,6 +1,6 @@
 """Sunucuyu istenen portta sorgulayan küçük test aracı (nslookup/dig yerine).
 
-Örnek: python query.py g.doubleclick.net --port 5354 --type AAAA
+Örnek: python query.py doubleclick.net --type AAAA
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ def main() -> int:
     parser.add_argument("name", help="alan adı")
     parser.add_argument("--type", default="A", type=str.upper, choices=sorted(types))
     parser.add_argument("--server", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=5353)
+    parser.add_argument("--port", type=int, default=5354)
     args = parser.parse_args()
 
     query = DNSQuery.create(args.name, types[args.type], edns=True)

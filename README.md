@@ -31,7 +31,7 @@ Karar sırası: **whitelist → blocklist → önbellek → upstream**. `whiteli
 
 ```
 Dns-sinkhole/
-├── main.py               # giriş noktası (--port, --update, --config, --verbose)
+├── main.py               # giriş noktası (--host, --port, --update, --config, --verbose)
 ├── server.py             # UDP/TCP sunucusu ve çözümleme akışı
 ├── dns_packet.py         # DNS ayrıştırma/üretme, 0xC0 sıkıştırma
 ├── blocklist.py          # set tabanlı sonek filtreleme
@@ -73,42 +73,48 @@ python3 -m venv .venv
 .venv/bin/python update_lists.py
 ```
 
-## 5353 portunda test (Windows 11)
+## 5354 portunda test (Windows 11)
+
+Varsayılan adres `127.0.0.1:5354`'tür (`--host` ve `--port` ile değiştirilir). 5353 kullanılmaz:
+o port mDNS'e aittir ve Windows, tarayıcılar, Spotify tarafından tutulur.
 
 ```powershell
 .\.venv\Scripts\python.exe main.py
 ```
 
-> **5353 açılamazsa (`WinError 10013`):** 5353 mDNS portudur; Windows DNS istemcisi, tarayıcılar
-> ve Spotify gibi uygulamalar onu tutabilir. Kimin tuttuğunu görün ve başka port kullanın:
->
-> ```powershell
-> Get-NetUDPEndpoint -LocalPort 5353 | Select-Object LocalAddress, @{n='Process';e={(Get-Process -Id $_.OwningProcess).ProcessName}}
-> ```
->
-> ```powershell
-> .\.venv\Scripts\python.exe main.py --port 5354
-> ```
-
-Başka bir pencereden sorgulayın:
+Başka bir pencereden:
 
 ```powershell
-nslookup -port=5353 github.com 127.0.0.1
+.\.venv\Scripts\python.exe query.py github.com
 ```
 
 ```powershell
-nslookup -port=5353 g.doubleclick.net 127.0.0.1
+.\.venv\Scripts\python.exe query.py doubleclick.net
 ```
-
-> Bazı Windows sürümlerinde `nslookup`, `-port` seçeneğini kabul ettiği halde o porta paket
-> göndermez ve `No response from server` yazar. Sunucu günlüğünde sorgu görünmüyorsa durum budur;
-> aynı testi `query.py` ile yapın:
->
-> ```powershell
-> .\.venv\Scripts\python.exe query.py g.doubleclick.net --port 5353
-> ```
 
 Engellenen alan adları `0.0.0.0` (AAAA için `::`) döner; diğer sorgu tipleri boş yanıt alır.
+
+### `nslookup -port=5354` neden "No response from server" veriyor?
+
+Windows 11'in `nslookup`'ı (10.0.26100 ile ölçüldü) `-port` ve `set port` seçeneklerini kabul eder
+ama paketleri **yine 53 portuna** yollar. 5354'teki sunucuya hiçbir paket ulaşmaz; bu yüzden sorun
+sunucu tarafında çözülemez. 5354'te `query.py` kullanın. `nslookup` ile denemek için sunucuyu
+53'te başlatın:
+
+```powershell
+.\.venv\Scripts\python.exe main.py --port 53
+```
+
+```powershell
+nslookup github.com 127.0.0.1
+```
+
+```powershell
+nslookup doubleclick.net 127.0.0.1
+```
+
+`nslookup`'ın ilk sorduğu `1.0.0.127.in-addr.arpa` (PTR) ağa çıkmadan `NXDOMAIN` ile yanıtlanır;
+bu yüzden çıktıda `Server: UnKnown` görünmesi normaldir.
 
 ## 53 portunda canlı kullanım
 
@@ -208,6 +214,12 @@ Dikkat edilecekler:
   ```
 
 - Tarayıcınızda "Güvenli DNS (DoH)" açıksa tarayıcı sistem DNS'ini kullanmaz; kapatın.
+
+## Kısıtlı ağlar (okul, yurt)
+
+Dış UDP 53 engelliyse sorgu 1 saniye sonra DNS-over-HTTPS (TCP 443) ile çözülür; art arda üç
+hatadan sonra 30 saniye boyunca doğrudan DoH kullanılır. Sunucu yalnızca Cloudflare'e sorduğu için
+okulun iç ağına özel adresler, sistem DNS'i `127.0.0.1` iken çözülmeyebilir.
 
 ## Listeler
 

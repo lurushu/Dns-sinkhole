@@ -3,3 +3,6 @@
 # Değişiklikten sonra sunucuyu yeniden başlatın.
 #
 # ornek-reklam-sitesi.com
+
+# Hafif listeler kök alanı içermez; tüm alt alanlarıyla engellenir
+doubleclick.net

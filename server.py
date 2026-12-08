@@ -10,11 +10,12 @@ import time
 from blocklist import DomainFilter
 from cache import DNSCache
 from dns_packet import (
-    HEADER, MIN_UDP_SIZE, RCODE_FORMERR, RCODE_NOTIMP, RCODE_SERVFAIL,
+    HEADER, MIN_UDP_SIZE, RCODE_FORMERR, RCODE_NOTIMP, RCODE_NXDOMAIN, RCODE_SERVFAIL,
     DNSParseError, DNSQuery, DNSResponse, header_only_error, type_name,
 )
 from storage import (
-    STATUS_BLOCKED, STATUS_CACHED, STATUS_FORWARDED, STATUS_WHITELISTED, QueryLog, QueryStorage,
+    STATUS_BLOCKED, STATUS_CACHED, STATUS_FORWARDED, STATUS_LOCAL, STATUS_WHITELISTED,
+    QueryLog, QueryStorage,
 )
 from upstream import Forwarder, UpstreamError
 
@@ -23,6 +24,19 @@ log = logging.getLogger(__name__)
 MAX_PENDING = 2000
 MAX_TCP_CLIENTS = 100
 TCP_IDLE_TIMEOUT = 10.0
+# 127.0.0.0/8 ve ::1 için geri (PTR) sorgu bölgeleri; üst sunucuya sorulmaz (RFC 6303)
+LOOPBACK_ZONES = ("127.in-addr.arpa", "1." + "0." * 31 + "ip6.arpa")
+
+
+def _is_loopback_reverse(name: str) -> bool:
+    return any(name == zone or name.endswith("." + zone) for zone in LOOPBACK_ZONES)
+
+
+def _servfail(data: bytes) -> bytes | None:
+    """Beklenmeyen hatada istemci zaman aşımına bırakılmaz."""
+    if len(data) < HEADER.size or data[2] & 0x80:
+        return None
+    return header_only_error(data, RCODE_SERVFAIL)
 
 
 class Resolver:
@@ -60,7 +74,11 @@ class Resolver:
         whitelisted = self.filter.is_whitelisted(name)
         cached = False
 
-        if not whitelisted and self.filter.is_blocked(name):
+        if _is_loopback_reverse(name):
+            # nslookup'ın ilk sorusu: 1.0.0.127.in-addr.arpa PTR
+            status = STATUS_LOCAL
+            response = DNSResponse.error(query, RCODE_NXDOMAIN)
+        elif not whitelisted and self.filter.is_blocked(name):
             status = STATUS_BLOCKED
             response = DNSResponse.sinkhole(query, self.sinkhole_ttl)
         else:
@@ -72,6 +90,9 @@ class Resolver:
                     self.cache.put(query, response)
                 except UpstreamError as error:
                     log.warning("%s çözülemedi: %s", name, error)
+                    response = DNSResponse.error(query, RCODE_SERVFAIL)
+                except Exception:
+                    log.exception("%s çözülürken beklenmeyen hata", name)
                     response = DNSResponse.error(query, RCODE_SERVFAIL)
             status = STATUS_WHITELISTED if whitelisted else STATUS_CACHED if cached else STATUS_FORWARDED
 
@@ -108,22 +129,33 @@ class _UDPServer(asyncio.DatagramProtocol):
         self.transport = transport
 
     def datagram_received(self, data: bytes, addr) -> None:
-        if len(self._tasks) >= MAX_PENDING:
-            return
-        task = asyncio.create_task(self._respond(data, addr))
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        try:
+            if len(self._tasks) >= MAX_PENDING:
+                self._send(_servfail(data), addr)
+                return
+            task = asyncio.create_task(self._respond(data, addr))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+        except Exception:
+            log.exception("UDP paketi alınamadı (%s)", addr[0])
 
     def error_received(self, exc: Exception) -> None:
-        log.debug("UDP soket hatası: %r", exc)  # örn. istemci portu kapatmış
+        # Windows: istemci portunu kapattıysa ConnectionResetError (WinError 10054)
+        # gelir. Yalnızca kaydedilir; soket dinlemeye devam eder.
+        log.debug("UDP soket hatası: %r", exc)
+
+    def _send(self, response: bytes | None, addr) -> None:
+        if response is not None and not self.transport.is_closing():
+            self.transport.sendto(response, addr)
 
     async def _respond(self, data: bytes, addr) -> None:
         try:
             response = await self.resolver.handle(data, addr[0])
-            if response is not None and not self.transport.is_closing():
-                self.transport.sendto(fit_udp(data, response), addr)
+            if response is not None:
+                self._send(fit_udp(data, response), addr)
         except Exception:
             log.exception("Sorgu işlenemedi (%s)", addr[0])
+            self._send(_servfail(data), addr)
 
 
 class DNSServer:

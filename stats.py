@@ -13,9 +13,10 @@ from config import DEFAULT_CONFIG, load_config
 
 def collect(path: Path, top: int = 15) -> dict:
     with contextlib.closing(sqlite3.connect(path)) as db:
-        total, blocked, cached, failed, latency = db.execute(
+        total, blocked, local, cached, failed, latency = db.execute(
             "SELECT COUNT(*), "
             "COALESCE(SUM(status = 'BLOCKED'), 0), "
+            "COALESCE(SUM(status = 'LOCAL'), 0), "
             "COALESCE(SUM(cached), 0), "
             "COALESCE(SUM(rcode = 2), 0), "
             "COALESCE(AVG(latency_ms), 0) FROM queries"
@@ -29,7 +30,7 @@ def collect(path: Path, top: int = 15) -> dict:
             (top,),
         ).fetchall()
 
-    resolvable = total - blocked  # önbelleğe yalnızca engellenmeyen sorgular bakar
+    resolvable = total - blocked - local  # önbelleğe yalnızca çözülmesi gereken sorgular bakar
     return {
         "total": total,
         "blocked": blocked,

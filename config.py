@@ -65,12 +65,12 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> Config:
 
     return Config(
         hosts=tuple(hosts),
-        port=int(server.get("port", 5353)),
+        port=int(server.get("port", 5354)),
         upstream_host=upstream_host,
         upstream_port=upstream_port,
         doh_url=upstream.get("doh_url", "https://cloudflare-dns.com/dns-query"),
         doh_bootstrap_ips=tuple(upstream.get("doh_bootstrap_ips") or ()),
-        udp_timeout=float(upstream.get("udp_timeout", 1.5)),
+        udp_timeout=float(upstream.get("udp_timeout", 1.0)),
         doh_timeout=float(upstream.get("doh_timeout", 4.0)),
         cache_size=int(cache.get("size", 10000)),
         cache_max_ttl=int(cache.get("max_ttl", 86400)),

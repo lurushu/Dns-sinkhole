@@ -81,7 +81,7 @@ class Forwarder:
         port: int = 53,
         doh_url: str = "https://cloudflare-dns.com/dns-query",
         bootstrap_ips: tuple[str, ...] = ("1.1.1.1", "1.0.0.1"),
-        udp_timeout: float = 1.5,
+        udp_timeout: float = 1.0,
         doh_timeout: float = 4.0,
         max_concurrent: int = 200,
     ) -> None:
@@ -139,7 +139,7 @@ class Forwarder:
         return wire[:2] + data[2:]
 
     async def _resolve_tcp(self, query: DNSMessage, payload: bytes, txid: int) -> bytes:
-        async with asyncio.timeout(self.udp_timeout * 2):
+        async with asyncio.timeout(self.udp_timeout):
             reader, writer = await asyncio.open_connection(self.host, self.port)
             try:
                 writer.write(struct.pack("!H", len(payload)) + payload)

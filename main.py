@@ -34,7 +34,7 @@ def setup_logging(config: Config, verbose: bool) -> None:
     )
 
 
-async def serve(config: Config, port: int) -> None:
+async def serve(config: Config, hosts: tuple[str, ...], port: int) -> None:
     domain_filter = DomainFilter.from_files(
         block_paths=(config.compiled_blocklist_path, config.custom_blocklist_path),
         allow_paths=(config.whitelist_path,),
@@ -48,12 +48,15 @@ async def serve(config: Config, port: int) -> None:
     )
     storage = QueryStorage(config.database_path)
     resolver = Resolver(domain_filter, cache, forwarder, storage, config.sinkhole_ttl)
-    server = DNSServer(resolver, config.hosts, port)
+    server = DNSServer(resolver, hosts, port)
 
     stop = asyncio.Event()
     if sys.platform != "win32":
         for signum in (signal.SIGINT, signal.SIGTERM):
             asyncio.get_running_loop().add_signal_handler(signum, stop.set)
+    else:
+        # Ctrl+Break (CTRL_BREAK_EVENT) de temiz kapatır
+        signal.signal(signal.SIGBREAK, lambda *_: stop.set())
 
     try:
         await storage.start()
@@ -76,6 +79,8 @@ async def serve(config: Config, port: int) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Yerel DNS sunucusu ve reklam engelleyici.")
+    parser.add_argument("--host", action="append",
+                        help="dinlenecek adres, tekrarlanabilir (varsayılan: config.yaml, 127.0.0.1)")
     parser.add_argument("--port", type=int, help="dinlenecek port (config.yaml değerini ezer)")
     parser.add_argument("--update", action="store_true", help="başlamadan önce engel listelerini güncelle")
     parser.add_argument("--config", default=DEFAULT_CONFIG, help="config.yaml yolu")
@@ -96,13 +101,13 @@ def main() -> int:
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
     try:
         with asyncio.Runner(loop_factory=loop_factory) as runner:
-            runner.run(serve(config, port))
+            runner.run(serve(config, tuple(args.host or config.hosts), port))
     except KeyboardInterrupt:
         pass
     except OSError as error:
         log.error("Port %d açılamadı: %s", port, error)
         if port == 5353:
-            log.error("5353, mDNS portudur (Windows, tarayıcılar, Spotify kullanır). --port 5354 deneyin.")
+            log.error("5353, mDNS portudur (Windows, tarayıcılar, Spotify kullanır). Varsayılan 5354'ü kullanın.")
         return 1
     return 0
 

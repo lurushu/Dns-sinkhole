@@ -1,0 +1,5 @@
+# Kendi engel listeniz. Girdiler alt alan adlarını da kapsar.
+# Biçim: domain.com, *.domain.com veya "0.0.0.0 domain.com"
+# Değişiklikten sonra sunucuyu yeniden başlatın.
+#
+# ornek-reklam-sitesi.com

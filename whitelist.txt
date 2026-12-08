@@ -1,0 +1,9 @@
+# İzin listesi: buradaki alan adları (ve alt alan adları) asla engellenmez.
+# Biçim: domain.com, *.domain.com veya "0.0.0.0 domain.com"
+# Değişiklikten sonra sunucuyu yeniden başlatın.
+steampowered.com
+steamcommunity.com
+riotgames.com
+epicgames.com
+battle.net
+github.com

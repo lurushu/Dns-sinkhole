@@ -241,3 +241,6 @@ kapalıyken silebilirsiniz. Proje OneDrive gibi eşitlenen bir klasördeyse `con
 ```powershell
 .\.venv\Scripts\python.exe -m pytest
 ```
+
+GitHub Actions ([tests.yml](.github/workflows/tests.yml)) her push'ta testleri Ubuntu ve Windows
+üzerinde Python 3.11 ve 3.13 ile çalıştırır; Linux'ta ayrıca sunucuyu başlatıp sorgular.

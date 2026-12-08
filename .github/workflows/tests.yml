@@ -1,0 +1,41 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.13"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest -v
+      # Gerçek sunucu süreci: başlat, engelli bir adı sorgula, SIGTERM ile temiz kapat.
+      # Engellenen sorgu dış ağa çıkmaz.
+      - name: Linux sunucu denemesi
+        if: runner.os == 'Linux'
+        run: |
+          echo "smoke.example.com" >> custom_blocklist.txt
+          python main.py --port 5354 &
+          server=$!
+          sleep 3
+          python query.py smoke.example.com --port 5354 | tee answer.txt
+          grep -F "0.0.0.0" answer.txt
+          kill -TERM "$server"
+          wait "$server"
+          grep -F "Sunucu kapatılıyor" data/server.log
+          python stats.py

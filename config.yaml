@@ -27,6 +27,16 @@ blocklist_sources:
   - https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt
   - https://small.oisd.nl/domainswild2
 
+# SNI/DPI engellerini aşmak için yerel proxy (python main.py --dpi ile de açılır)
+dpi_proxy:
+  enabled: false
+  host: 127.0.0.1
+  port: 8080
+  # tcp: ClientHello iki TCP parçası olarak gider; record: iki TLS kaydı olarak gider
+  mode: tcp
+  # true: açılışta Windows proxy ayarını yapar, kapanışta eski haline getirir
+  set_system_proxy: true
+
 # Göreli yollar bu dosyanın bulunduğu klasöre göredir
 files:
   whitelist: whitelist.txt
@@ -34,3 +44,4 @@ files:
   compiled_blocklist: data/compiled_blocklist.txt
   database: data/dns_logs.db
   log_file: data/server.log
+  proxy_backup: data/proxy_backup.json

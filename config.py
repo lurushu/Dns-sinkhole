@@ -30,6 +30,12 @@ class Config:
     compiled_blocklist_path: Path
     database_path: Path
     log_path: Path
+    dpi_enabled: bool = False
+    dpi_host: str = "127.0.0.1"
+    dpi_port: int = 8080
+    dpi_mode: str = "tcp"
+    dpi_set_system_proxy: bool = True
+    proxy_backup_path: Path = BASE_DIR / "data" / "proxy_backup.json"
 
 
 def _split_host_port(value: str, default_port: int) -> tuple[str, int]:
@@ -54,6 +60,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> Config:
     cache = raw.get("cache") or {}
     blocking = raw.get("blocking") or {}
     files = raw.get("files") or {}
+    dpi = raw.get("dpi_proxy") or {}
 
     hosts = server.get("host", "127.0.0.1")
     if isinstance(hosts, str):
@@ -81,4 +88,10 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> Config:
         compiled_blocklist_path=file_path("compiled_blocklist", "data/compiled_blocklist.txt"),
         database_path=file_path("database", "data/dns_logs.db"),
         log_path=file_path("log_file", "data/server.log"),
+        dpi_enabled=bool(dpi.get("enabled", False)),
+        dpi_host=str(dpi.get("host", "127.0.0.1")),
+        dpi_port=int(dpi.get("port", 8080)),
+        dpi_mode=str(dpi.get("mode", "tcp")),
+        dpi_set_system_proxy=bool(dpi.get("set_system_proxy", True)),
+        proxy_backup_path=file_path("proxy_backup", "data/proxy_backup.json"),
     )

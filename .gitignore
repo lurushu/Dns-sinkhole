@@ -7,3 +7,4 @@ data/*.db-shm
 data/*.log*
 data/*.tmp
 .pytest_cache/
+data/proxy_backup.json

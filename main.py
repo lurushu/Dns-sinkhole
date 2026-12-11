@@ -12,9 +12,11 @@ import sys
 import update_lists
 from blocklist import DomainFilter
 from cache import DNSCache
+from dpi_proxy import DPIProxy
 from config import DEFAULT_CONFIG, Config, load_config
 from server import DNSServer, Resolver
 from storage import QueryStorage
+from system_proxy import SystemProxy, install_exit_hooks
 from upstream import Forwarder
 
 log = logging.getLogger("dns-sinkhole")
@@ -34,7 +36,7 @@ def setup_logging(config: Config, verbose: bool) -> None:
     )
 
 
-async def serve(config: Config, hosts: tuple[str, ...], port: int) -> None:
+async def serve(config: Config, hosts: tuple[str, ...], port: int, dpi: bool = False) -> None:
     domain_filter = DomainFilter.from_files(
         block_paths=(config.compiled_blocklist_path, config.custom_blocklist_path),
         allow_paths=(config.whitelist_path,),
@@ -50,6 +52,11 @@ async def serve(config: Config, hosts: tuple[str, ...], port: int) -> None:
     resolver = Resolver(domain_filter, cache, forwarder, storage, config.sinkhole_ttl)
     server = DNSServer(resolver, hosts, port)
 
+    dpi_proxy = DPIProxy(resolver, config.dpi_host, config.dpi_port, config.dpi_mode) if dpi else None
+    system_proxy = SystemProxy(config.proxy_backup_path) if dpi and config.dpi_set_system_proxy else None
+    if system_proxy:
+        install_exit_hooks(system_proxy)
+
     stop = asyncio.Event()
     if sys.platform != "win32":
         for signum in (signal.SIGINT, signal.SIGTERM):
@@ -62,6 +69,10 @@ async def serve(config: Config, hosts: tuple[str, ...], port: int) -> None:
         await storage.start()
         await server.start()
         cache.start()
+        if dpi_proxy:
+            await dpi_proxy.start()
+            if system_proxy:
+                system_proxy.enable(f"{config.dpi_host}:{config.dpi_port}")
         while not stop.is_set():
             # Windows'ta select() Ctrl+C ile uyanmaz; kısa aralıklarla uyanılır
             try:
@@ -71,6 +82,10 @@ async def serve(config: Config, hosts: tuple[str, ...], port: int) -> None:
                 pass
     finally:
         log.info("Sunucu kapatılıyor")
+        if system_proxy:
+            system_proxy.restore()
+        if dpi_proxy:
+            await dpi_proxy.stop()
         await server.stop()
         await cache.stop()
         forwarder.close()
@@ -84,11 +99,19 @@ def main() -> int:
     parser.add_argument("--port", type=int, help="dinlenecek port (config.yaml değerini ezer)")
     parser.add_argument("--update", action="store_true", help="başlamadan önce engel listelerini güncelle")
     parser.add_argument("--config", default=DEFAULT_CONFIG, help="config.yaml yolu")
+    parser.add_argument("--dpi", action="store_true",
+                        help="SNI/DPI engellerini aşan yerel proxy'yi aç (config.yaml dpi_proxy.enabled ile de açılır)")
+    parser.add_argument("--restore-proxy", action="store_true",
+                        help="yarım kalmış Windows proxy ayarını eski haline getirip çık")
     parser.add_argument("--verbose", action="store_true", help="ayrıntılı günlük")
     args = parser.parse_args()
 
     config = load_config(args.config)
     setup_logging(config, args.verbose)
+    if args.restore_proxy:
+        restored = SystemProxy(config.proxy_backup_path).restore()
+        print("Proxy ayarı eski haline getirildi." if restored else "Geri alınacak proxy ayarı yok.")
+        return 0
     port = config.port if args.port is None else args.port
     if not 1 <= port <= 65535:
         parser.error("port 1-65535 aralığında olmalı")
@@ -101,7 +124,7 @@ def main() -> int:
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
     try:
         with asyncio.Runner(loop_factory=loop_factory) as runner:
-            runner.run(serve(config, tuple(args.host or config.hosts), port))
+            runner.run(serve(config, tuple(args.host or config.hosts), port, args.dpi or config.dpi_enabled))
     except KeyboardInterrupt:
         pass
     except OSError as error:

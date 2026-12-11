@@ -256,3 +256,20 @@ kapalıyken silebilirsiniz. Proje OneDrive gibi eşitlenen bir klasördeyse `con
 
 GitHub Actions ([tests.yml](.github/workflows/tests.yml)) her push'ta testleri Ubuntu ve Windows
 üzerinde Python 3.11 ve 3.13 ile çalıştırır; Linux'ta ayrıca sunucuyu başlatıp sorgular.
+
+## SNI/DPI engellerini aşma (yerel proxy)
+
+Bazı engeller DNS'ten değil, TLS bağlantısındaki site adına (SNI) bakılarak uygulanır.
+`--dpi` bu adı iki parçaya bölen yerel bir HTTP/HTTPS proxy açar:
+
+```powershell
+.\.venv\Scripts\python.exe main.py --dpi
+```
+
+- Proxy `127.0.0.1:8080` adresinde dinler; açılışta Windows proxy ayarı otomatik yapılır.
+- Kapanışta (Ctrl+C, pencereyi kapatma, oturum kapanışı) ayar **eski haline getirilir**.
+  Eski değerler `data/proxy_backup.json` dosyasında tutulur.
+- Program çökerse bir sonraki açılışta ya da `python main.py --restore-proxy` ile ayar düzelir.
+- Alan adları sistem DNS'i yerine bu projenin çözücüsüyle çözülür; engel listesindekiler 403 alır.
+- Ayarlar `config.yaml` içindeki `dpi_proxy` bölümündedir (`mode: tcp | record`, `set_system_proxy`).
+- IP seviyesinde engellenen siteleri açamaz. Tarayıcıdaki "Güvenli DNS" ve QUIC/HTTP3 kapalı olmalıdır.

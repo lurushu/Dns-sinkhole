@@ -1,8 +1,33 @@
 # Dns-sinkhole
 
+[![tests](https://github.com/lurushu/Dns-sinkhole/actions/workflows/tests.yml/badge.svg)](https://github.com/lurushu/Dns-sinkhole/actions/workflows/tests.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Python 3.11+ ve `asyncio` ile sıfırdan yazılmış yerel DNS sunucusu ve reklam engelleyici.
 DNS paketleri harici kütüphane olmadan, yalnızca `struct` ve `socket` ile ayrıştırılır.
 Tek çalışma zamanı bağımlılığı `config.yaml` okumak için PyYAML'dır.
+
+## Özellikler
+
+- Reklam ve takipçi alan adlarını DNS seviyesinde engelleme, izin listesi ve sorgu istatistikleri
+- TTL süreli önbellek
+- Şifreli DNS (DNS-over-HTTPS) ve bilinen engel sayfası yanıtlarını yok sayma
+- SNI/DPI engelleri için yerel proxy, isteğe bağlı WARP (SOCKS5) tünel yedeği
+- Kütüphane, eduroam gibi kısıtlı ağlarda ağın kendi DNS'ine düşme
+
+## Ölçüm
+
+15 popüler alan adı, medyan süre. Tek bir ev/yurt bağlantısında bir kez ölçüldü; sizde farklı çıkar.
+Upstream bu ölçümde düz UDP `1.1.1.1` idi.
+
+| Sunucu | İlk sorgu | İkinci sorgu |
+|---|---|---|
+| Dns-sinkhole | 77,7 ms | **0,7 ms** |
+| Cloudflare 1.1.1.1 | 73,0 ms | 76,7 ms |
+| Yandex 77.88.8.8 | 128,3 ms | 125,2 ms |
+| Google 8.8.8.8 | 46,4 ms | 47,9 ms |
+
+DoH birincil yapıldığında önbellekte olmayan sorgular aynı ağda yaklaşık 120 ms sürdü.
 
 ## Mimari
 
@@ -36,7 +61,10 @@ Dns-sinkhole/
 ├── dns_packet.py         # DNS ayrıştırma/üretme, 0xC0 sıkıştırma
 ├── blocklist.py          # set tabanlı sonek filtreleme
 ├── cache.py              # TTL süreli LRU önbellek
-├── upstream.py           # UDP iletici + DNS-over-HTTPS yedeği
+├── upstream.py           # DoH / UDP iletici ve yerel ağ DNS yedeği
+├── dpi_proxy.py          # SNI bölme ve SOCKS5 tünel yedeği
+├── warp.py               # wireproxy alt süreç denetleyicisi
+├── system_proxy.py       # Windows proxy ayarını yedekleme/geri alma
 ├── storage.py            # kuyruklu SQLite kayıt katmanı
 ├── stats.py              # terminal istatistikleri
 ├── update_lists.py       # engel listesi güncelleyici
@@ -273,3 +301,31 @@ Bazı engeller DNS'ten değil, TLS bağlantısındaki site adına (SNI) bakılar
 - Alan adları sistem DNS'i yerine bu projenin çözücüsüyle çözülür; engel listesindekiler 403 alır.
 - Ayarlar `config.yaml` içindeki `dpi_proxy` bölümündedir (`mode: tcp | record`, `set_system_proxy`).
 - IP seviyesinde engellenen siteleri açamaz. Tarayıcıdaki "Güvenli DNS" ve QUIC/HTTP3 kapalı olmalıdır.
+
+## WARP tüneli (wireproxy) ve yedek yollar
+
+`--dpi` açıkken, doğrudan açılmayan siteler Cloudflare WARP tünelinden geçer. Tünel
+[wireproxy](https://github.com/windtf/wireproxy) ile sağlanır ve **sinkhole ile birlikte çalışır**:
+`config.yaml` içindeki `warp.enabled: true` iken wireproxy'yi sinkhole kendisi başlatır, çökerse
+yeniden başlatır, kapanırken durdurur (Windows'ta sinkhole zorla sonlandırılsa bile kapanır).
+SOCKS5 portu (`dpi_proxy.socks5`) zaten dinleniyorsa yeni süreç açılmaz.
+
+Kurulum (bir kez): `wgcf` ile ücretsiz WARP hesabı açılır, `wgcf generate` ile profil üretilir ve
+`wireproxy.conf` dosyası `%LOCALAPPDATA%\DnsSinkhole\warp\` altına konur (özel anahtar OneDrive'a
+eşitlenmesin diye proje klasörünün dışındadır):
+
+```
+WGConfig = C:\Users\<kullanıcı>\AppData\Local\DnsSinkhole\warp\wgcf-profile.conf
+
+[Socks5]
+BindAddress = 127.0.0.1:40000
+```
+
+Yedek sırası (bir site açılmazsa): doğrudan bağlantı (4 sn) → ClientHello bölme (`--dpi`) →
+ilk yanıt gelmezse ya da bağlantı kopuyorsa aynı istek tünelden yeniden denenir. `socks5_domains`
+listesindeki siteler doğrudan tünelden gider.
+
+DNS tarafında: `upstream.mode: doh` önce şifreli DNS kullanır, `hijack_ips` operatör engel sayfası
+IP'lerini yok sayar. `upstream.local_fallback: true` iken (kütüphane, eduroam, giriş sayfalı ağlar)
+genel yollar çalışmazsa ya da "böyle bir ad yok" derse ağın DHCP ile verdiği DNS'e sorulur
+(yanıtlar en çok 30 sn önbellekte kalır). Bu durumda o sorgular o ağın DNS'ine açık gider.

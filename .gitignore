@@ -8,3 +8,9 @@ data/*.log*
 data/*.tmp
 .pytest_cache/
 data/proxy_backup.json
+data/dns_backup.json
+# indirilen araçlar ve WARP anahtarları depoya girmez
+tools/
+wgcf-account.toml
+wgcf-profile.conf
+wireproxy.conf

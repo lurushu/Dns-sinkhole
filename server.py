@@ -53,6 +53,18 @@ class Resolver:
         self.forwarder = forwarder
         self.storage = storage
         self.sinkhole_ttl = sinkhole_ttl
+        self._paused_until = 0.0
+
+    def pause(self, seconds: float) -> None:
+        """Engellemeyi belirtilen süre için kapatır; süre dolunca kendiliğinden açılır."""
+        self._paused_until = time.monotonic() + seconds
+
+    def resume(self) -> None:
+        self._paused_until = 0.0
+
+    def paused_for(self) -> float:
+        """Duraklamanın kalan süresi (saniye); engelleme açıksa 0."""
+        return max(0.0, self._paused_until - time.monotonic())
 
     async def handle(self, data: bytes, client_ip: str) -> bytes | None:
         """Ham sorguya ham yanıt üretir; None ise paket sessizce atılır."""
@@ -78,7 +90,7 @@ class Resolver:
             # nslookup'ın ilk sorusu: 1.0.0.127.in-addr.arpa PTR
             status = STATUS_LOCAL
             response = DNSResponse.error(query, RCODE_NXDOMAIN)
-        elif not whitelisted and self.filter.is_blocked(name):
+        elif not whitelisted and not self.paused_for() and self.filter.is_blocked(name):
             status = STATUS_BLOCKED
             response = DNSResponse.sinkhole(query, self.sinkhole_ttl)
         else:

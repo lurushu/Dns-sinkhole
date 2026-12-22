@@ -47,6 +47,22 @@ Her şeyi geri almak için (DNS, proxy, oturum açılış görevi):
 powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ```
 
+Tepsi simgesini kurduysanız ayrıca `tray.ps1 -Uninstall` çalıştırın.
+
+## Web paneli ve sistem tepsisi
+
+Sunucu çalışırken <http://127.0.0.1:8053> adresinde canlı istatistikler ve engellemeyi duraklatma
+düğmeleri bulunur (`config.yaml` içindeki `panel`). Panel yalnızca bu bilgisayardan erişilebilir;
+Host başlığı denetlenir ve durum değiştiren istekler özel bir başlık ister.
+
+Windows'ta tepsi simgesi (ek paket ve yönetici yetkisi gerekmez):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tray.ps1 -Install
+```
+
+Yeşil: engelleme açık, turuncu: duraklatıldı, gri: sunucuya ulaşılamıyor. Kaldırmak için `-Uninstall`.
+
 ## Mimari
 
 ```mermaid
@@ -81,6 +97,9 @@ Dns-sinkhole/
 ├── cache.py              # TTL süreli LRU önbellek
 ├── upstream.py           # DoH / UDP iletici ve yerel ağ DNS yedeği
 ├── dpi_proxy.py          # SNI bölme ve SOCKS5 tünel yedeği
+├── control.py            # web paneli ve kontrol API'si
+├── web/index.html        # panel sayfası
+├── tray.ps1              # sistem tepsisi simgesi
 ├── warp.py               # wireproxy alt süreç denetleyicisi
 ├── system_proxy.py       # Windows proxy ayarını yedekleme/geri alma
 ├── storage.py            # kuyruklu SQLite kayıt katmanı

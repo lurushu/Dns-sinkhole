@@ -29,6 +29,24 @@ Upstream bu ölçümde düz UDP `1.1.1.1` idi.
 
 DoH birincil yapıldığında önbellekte olmayan sorgular aynı ağda yaklaşık 120 ms sürdü.
 
+## Hızlı kurulum (Windows)
+
+**Yönetici** PowerShell'de, proje klasöründe:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+`-Warp` eklenirse wgcf ve wireproxy sağlama toplamı doğrulanarak indirilir ve ücretsiz bir WARP hesabı
+açılır (Cloudflare WARP kullanım koşullarını kabul etmiş olursunuz). `-DryRun` hiçbir şeyi değiştirmeden
+adımları gösterir.
+
+Her şeyi geri almak için (DNS, proxy, oturum açılış görevi):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
+```
+
 ## Mimari
 
 ```mermaid

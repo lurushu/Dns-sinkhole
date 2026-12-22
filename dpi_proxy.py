@@ -14,6 +14,7 @@ import contextlib
 import ipaddress
 import logging
 import socket
+import weakref
 from urllib.parse import urlsplit
 
 from dns_packet import TYPE_A, TYPE_AAAA, DNSParseError, DNSQuery, DNSResponse
@@ -22,6 +23,8 @@ log = logging.getLogger(__name__)
 
 MAX_HEAD = 65536
 CONNECT_TIMEOUT = 8.0
+DIRECT_TIMEOUT_WITH_TUNNEL = 4.0  # tünel yedeği varken doğrudan bağlantıya tanınan süre
+RETRY_WAIT = 4.0  # ClientHello'dan sonra sunucudan ilk yanıtı beklerken tanınan süre
 HEAD_TIMEOUT = 15.0
 IDLE_TIMEOUT = 300.0
 MAX_CONNECTIONS = 200  # Windows'ta select() 512 soketle sınırlıdır; her bağlantı 2 soket kullanır
@@ -104,14 +107,61 @@ def _is_ip(host: str) -> bool:
     return True
 
 
+async def socks5_connect(proxy: tuple[str, int], host: str, port: int, timeout: float = CONNECT_TIMEOUT):
+    """SOCKS5 (kimlik doğrulamasız, RFC 1928) üzerinden host:port'a bağlanır.
+
+    Alan adı, proxy'ye adıyla verilir; böylece çözümleme tünelin öbür ucunda yapılır.
+    """
+    async with asyncio.timeout(timeout):
+        reader, writer = await asyncio.open_connection(*proxy)
+        try:
+            writer.write(b"\x05\x01\x00")
+            await writer.drain()
+            if await reader.readexactly(2) != b"\x05\x00":
+                raise OSError("SOCKS5 sunucusu kimlik doğrulamasız bağlantıyı kabul etmedi")
+            if _is_ip(host):
+                ip = ipaddress.ip_address(host)
+                target = (b"\x01" if ip.version == 4 else b"\x04") + ip.packed
+            else:
+                name = host.encode("idna")
+                target = b"\x03" + bytes([len(name)]) + name
+            writer.write(b"\x05\x01\x00" + target + port.to_bytes(2, "big"))
+            await writer.drain()
+            head = await reader.readexactly(4)
+            if head[0] != 5 or head[1] != 0:
+                raise OSError(f"SOCKS5 bağlantı hatası (kod {head[1]})")
+            if head[3] == 3:
+                skip = (await reader.readexactly(1))[0]
+            else:
+                skip = {1: 4, 4: 16}.get(head[3], 0)
+            await reader.readexactly(skip + 2)  # sunucunun bağlı adresi ve portu
+        except BaseException:
+            writer.close()
+            raise
+    return reader, writer
+
+
 class DPIProxy:
-    def __init__(self, resolver, host: str = "127.0.0.1", port: int = 8080, mode: str = "tcp") -> None:
+    def __init__(
+        self,
+        resolver,
+        host: str = "127.0.0.1",
+        port: int = 8080,
+        mode: str = "tcp",
+        socks5: tuple[str, int] | None = None,
+        socks5_domains: tuple[str, ...] = (),
+    ) -> None:
         if mode not in ("tcp", "record"):
             raise ValueError(f"bilinmeyen bölme modu: {mode}")
         self.resolver = resolver
         self.host = host
         self.port = port
         self.mode = mode
+        self.socks5 = socks5
+        self.socks5_domains = tuple(d.lower().lstrip("*.") for d in socks5_domains if d.strip())
+        self._via_socks5: weakref.WeakSet = weakref.WeakSet()  # tünelden açılmış bağlantılar
+        # Tünel yedeği varsa doğrudan bağlantıya daha kısa süre tanınır
+        self._direct_timeout = DIRECT_TIMEOUT_WITH_TUNNEL if socks5 else CONNECT_TIMEOUT
         self._server: asyncio.Server | None = None
         self._slots = asyncio.Semaphore(MAX_CONNECTIONS)
         self._tasks: set[asyncio.Task] = set()
@@ -164,7 +214,7 @@ class DPIProxy:
                 return
             writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
             await writer.drain()
-            await self._tunnel_tls(reader, writer, *upstream)
+            await self._tunnel_tls(reader, writer, *upstream, host=host, port=port)
             return
 
         url = urlsplit(target)
@@ -187,7 +237,7 @@ class DPIProxy:
         await self._send_parts(up_writer, split_http_head(rewritten))
         await _relay(reader, writer, up_reader, up_writer)
 
-    async def _tunnel_tls(self, reader, writer, up_reader, up_writer) -> None:
+    async def _tunnel_tls(self, reader, writer, up_reader, up_writer, host: str = "", port: int = 443) -> None:
         async with asyncio.timeout(HEAD_TIMEOUT):
             first = await reader.read(MAX_HEAD)
             if not first:
@@ -203,7 +253,31 @@ class DPIProxy:
                 parts = split_client_hello(first[:total], self.mode) + ([first[total:]] if len(first) > total else [])
             else:
                 parts = [first]  # TLS değil (ör. CONNECT ile başka protokol): olduğu gibi geçir
-        await self._send_parts(up_writer, parts)
+        retryable = bool(self.socks5 and host and up_writer not in self._via_socks5
+                         and parts and parts[0][:1] == b"\x16")
+        try:
+            await self._send_parts(up_writer, parts)
+        except OSError:
+            if not retryable:
+                raise
+        if retryable:
+            # Engel bağlantı kurulduktan sonra devreye giriyorsa (SNI engeli) sunucudan yanıt gelmez
+            # ya da bağlantı kopar; aynı ClientHello'yu tünel üzerinden yeniden gönder.
+            try:
+                async with asyncio.timeout(RETRY_WAIT):
+                    answer = await up_reader.read(65536)
+            except (OSError, TimeoutError):
+                answer = b""
+            if answer:
+                writer.write(answer)
+                await writer.drain()
+            else:
+                await _close(up_writer)
+                tunnel = await self._dial_socks5(host, port)
+                if tunnel is None:
+                    return
+                up_reader, up_writer = tunnel
+                await self._send_parts(up_writer, [b"".join(parts)])
         await _relay(reader, writer, up_reader, up_writer)
 
     @staticmethod
@@ -224,9 +298,13 @@ class DPIProxy:
             log.info("Engellendi: %s", host)
             await _reply(client, 403, "Blocked by DNS sinkhole")
             return None
+        if self.socks5 and self._wants_socks5(host):
+            connection = await self._dial_socks5(host, port)
+            if connection:
+                return connection
         for address in addresses:
             try:
-                async with asyncio.timeout(CONNECT_TIMEOUT):
+                async with asyncio.timeout(self._direct_timeout):
                     reader, writer = await asyncio.open_connection(address, port)
             except (OSError, TimeoutError):
                 continue
@@ -234,9 +312,28 @@ class DPIProxy:
             if sock is not None:
                 sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             return reader, writer
+        if self.socks5 and not self._wants_socks5(host):
+            connection = await self._dial_socks5(host, port)  # doğrudan bağlanılamadı: tünel yedeği
+            if connection:
+                return connection
         log.info("Bağlanılamadı: %s:%d", host, port)
         await _reply(client, 502, "Bad Gateway")
         return None
+
+    def _wants_socks5(self, host: str) -> bool:
+        """Alan adı, her zaman tünelden geçirilecekler listesinde mi?"""
+        host = host.lower().rstrip(".")
+        return any(host == d or host.endswith("." + d) for d in self.socks5_domains)
+
+    async def _dial_socks5(self, host: str, port: int):
+        try:
+            connection = await socks5_connect(self.socks5, host, port)
+        except (OSError, TimeoutError, asyncio.IncompleteReadError, UnicodeError) as error:
+            log.info("SOCKS5 tüneli başarısız %s:%d: %r", host, port, error)
+            return None
+        log.info("SOCKS5 tüneli kullanıldı: %s:%d", host, port)
+        self._via_socks5.add(connection[1])
+        return connection
 
     async def _lookup(self, host: str) -> list[str] | None:
         """Adresleri döndürür; alan adı engelliyse None. IPv4 önce denenir."""

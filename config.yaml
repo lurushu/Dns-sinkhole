@@ -5,11 +5,20 @@ server:
   port: 5354
 
 upstream:
-  primary: 1.1.1.1:53
-  doh_url: https://cloudflare-dns.com/dns-query
+  primary: 8.8.8.8:53
+  # doh: önce şifreli DNS-over-HTTPS, olmazsa UDP | udp: önce UDP, olmazsa DoH
+  mode: doh
+  # Operatörün engel sayfası IP'leri. UDP yanıtı bunlardan birini içerirse yok sayılır
+  # ve sorgu DoH ile yenilenir. Kendi operatörünüzün engel sayfası IP'sini ekleyebilirsiniz.
+  hijack_ips: [195.175.254.2]
+  # Giriş sayfalı (kütüphane, kafe) ve kampüs ağları (eduroam) için: şifreli/genel yollar
+  # çalışmazsa ya da "böyle bir ad yok" derse, ağın DHCP ile verdiği DNS'e sorulur.
+  # Kapalıysa yalnızca genel sunucular kullanılır (daha gizli, ama kısıtlı ağlarda takılabilir).
+  local_fallback: true
+  doh_url: https://dns.google/dns-query
   # DoH sunucusuna doğrudan bu IP'lerle bağlanılır. Sistem DNS'i bu sunucuyu
   # gösterirken "cloudflare-dns.com" adını kendimize sormamak için gereklidir.
-  doh_bootstrap_ips: [1.1.1.1, 1.0.0.1]
+  doh_bootstrap_ips: [8.8.8.8, 8.8.4.4]
   # UDP 53 engelliyse bu süre sonunda DoH'a geçilir
   udp_timeout: 1.0
   doh_timeout: 4.0
@@ -36,6 +45,19 @@ dpi_proxy:
   mode: tcp
   # true: açılışta Windows proxy ayarını yapar, kapanışta eski haline getirir
   set_system_proxy: true
+  # WARP gibi bir SOCKS5 tüneli (örn. wireproxy) için adres; boş bırakılırsa kapalı.
+  # Doğrudan bağlanılamayan siteler otomatik olarak buradan geçer.
+  socks5: 127.0.0.1:40000
+  # Her zaman tünelden geçirilecek alan adları (alt alanlarıyla birlikte)
+  socks5_domains: []
+
+# WARP tüneli (wireproxy) sinkhole ile birlikte başlar, izlenir ve kapanır. --dpi ile birlikte
+# ve dpi_proxy.socks5 doluyken çalışır. SOCKS5 portu zaten dinleniyorsa yeni süreç açılmaz.
+warp:
+  enabled: true
+  command: tools/wireproxy/wireproxy.exe
+  # Boşsa: Windows'ta %LOCALAPPDATA%\DnsSinkhole\warp\wireproxy.conf (OneDrive dışında)
+  config: ""
 
 # Göreli yollar bu dosyanın bulunduğu klasöre göredir
 files:

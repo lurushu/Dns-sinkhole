@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,6 +37,14 @@ class Config:
     dpi_mode: str = "tcp"
     dpi_set_system_proxy: bool = True
     proxy_backup_path: Path = BASE_DIR / "data" / "proxy_backup.json"
+    doh_first: bool = False
+    hijack_ips: tuple[str, ...] = ()
+    local_fallback: bool = True
+    warp_enabled: bool = False
+    warp_command: Path = BASE_DIR / "tools" / "wireproxy" / "wireproxy.exe"
+    warp_config: Path | None = None
+    dpi_socks5: tuple[str, int] | None = None
+    dpi_socks5_domains: tuple[str, ...] = ()
 
 
 def _split_host_port(value: str, default_port: int) -> tuple[str, int]:
@@ -50,6 +59,11 @@ def _split_host_port(value: str, default_port: int) -> tuple[str, int]:
     return value, default_port
 
 
+def _expand(value: str, base: Path) -> Path:
+    """Ortam değişkenlerini (%LOCALAPPDATA%, $HOME) açar; göreli yollar config.yaml'a göredir."""
+    return base / os.path.expandvars(os.path.expanduser(str(value)))
+
+
 def load_config(path: Path | str = DEFAULT_CONFIG) -> Config:
     path = Path(path).resolve()
     with path.open(encoding="utf-8") as handle:
@@ -61,6 +75,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> Config:
     blocking = raw.get("blocking") or {}
     files = raw.get("files") or {}
     dpi = raw.get("dpi_proxy") or {}
+    warp = raw.get("warp") or {}
 
     hosts = server.get("host", "127.0.0.1")
     if isinstance(hosts, str):
@@ -94,4 +109,12 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> Config:
         dpi_mode=str(dpi.get("mode", "tcp")),
         dpi_set_system_proxy=bool(dpi.get("set_system_proxy", True)),
         proxy_backup_path=file_path("proxy_backup", "data/proxy_backup.json"),
+        doh_first=str(upstream.get("mode", "udp")).lower() == "doh",
+        hijack_ips=tuple(str(ip) for ip in upstream.get("hijack_ips") or ()),
+        local_fallback=bool(upstream.get("local_fallback", True)),
+        warp_enabled=bool(warp.get("enabled", False)),
+        warp_command=_expand(warp.get("command", "tools/wireproxy/wireproxy.exe"), path.parent),
+        warp_config=_expand(warp["config"], path.parent) if warp.get("config") else None,
+        dpi_socks5=_split_host_port(str(dpi["socks5"]), 1080) if dpi.get("socks5") else None,
+        dpi_socks5_domains=tuple(str(d) for d in dpi.get("socks5_domains") or ()),
     )

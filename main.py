@@ -6,8 +6,10 @@ import argparse
 import asyncio
 import logging
 import logging.handlers
+import os
 import signal
 import sys
+from pathlib import Path
 
 import update_lists
 from blocklist import DomainFilter
@@ -18,8 +20,18 @@ from server import DNSServer, Resolver
 from storage import QueryStorage
 from system_proxy import SystemProxy, install_exit_hooks
 from upstream import Forwarder
+from warp import WarpSupervisor
 
 log = logging.getLogger("dns-sinkhole")
+
+
+def default_warp_config() -> Path:
+    """WARP anahtarları OneDrive gibi eşitlenen proje klasörünün dışında tutulur."""
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return base / "DnsSinkhole" / "warp" / "wireproxy.conf"
 
 
 def setup_logging(config: Config, verbose: bool) -> None:
@@ -47,15 +59,27 @@ async def serve(config: Config, hosts: tuple[str, ...], port: int, dpi: bool = F
     forwarder = Forwarder(
         config.upstream_host, config.upstream_port, config.doh_url, config.doh_bootstrap_ips,
         config.udp_timeout, config.doh_timeout,
+        doh_first=config.doh_first, hijack_ips=config.hijack_ips, local_fallback=config.local_fallback,
     )
     storage = QueryStorage(config.database_path)
     resolver = Resolver(domain_filter, cache, forwarder, storage, config.sinkhole_ttl)
     server = DNSServer(resolver, hosts, port)
 
-    dpi_proxy = DPIProxy(resolver, config.dpi_host, config.dpi_port, config.dpi_mode) if dpi else None
+    dpi_proxy = DPIProxy(
+        resolver, config.dpi_host, config.dpi_port, config.dpi_mode,
+        config.dpi_socks5, config.dpi_socks5_domains,
+    ) if dpi else None
     system_proxy = SystemProxy(config.proxy_backup_path) if dpi and config.dpi_set_system_proxy else None
     if system_proxy:
         install_exit_hooks(system_proxy)
+
+    warp = None
+    if dpi and config.warp_enabled and config.dpi_socks5:
+        warp_config = config.warp_config or default_warp_config()
+        warp = WarpSupervisor(
+            config.warp_command, ["-c", str(warp_config)], config.dpi_socks5,
+            log_path=warp_config.parent / "wireproxy.log",
+        )
 
     stop = asyncio.Event()
     if sys.platform != "win32":
@@ -69,6 +93,8 @@ async def serve(config: Config, hosts: tuple[str, ...], port: int, dpi: bool = F
         await storage.start()
         await server.start()
         cache.start()
+        if warp:
+            await warp.start()
         if dpi_proxy:
             await dpi_proxy.start()
             if system_proxy:
@@ -86,6 +112,8 @@ async def serve(config: Config, hosts: tuple[str, ...], port: int, dpi: bool = F
             system_proxy.restore()
         if dpi_proxy:
             await dpi_proxy.stop()
+        if warp:
+            await warp.stop()
         await server.stop()
         await cache.stop()
         forwarder.close()

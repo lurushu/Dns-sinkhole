@@ -40,6 +40,8 @@ class Config:
     doh_first: bool = False
     hijack_ips: tuple[str, ...] = ()
     local_fallback: bool = True
+    panel_enabled: bool = False
+    panel_port: int = 8053
     warp_enabled: bool = False
     warp_command: Path = BASE_DIR / "tools" / "wireproxy" / "wireproxy.exe"
     warp_config: Path | None = None
@@ -76,6 +78,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> Config:
     files = raw.get("files") or {}
     dpi = raw.get("dpi_proxy") or {}
     warp = raw.get("warp") or {}
+    panel = raw.get("panel") or {}
 
     hosts = server.get("host", "127.0.0.1")
     if isinstance(hosts, str):
@@ -111,6 +114,8 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> Config:
         proxy_backup_path=file_path("proxy_backup", "data/proxy_backup.json"),
         doh_first=str(upstream.get("mode", "udp")).lower() == "doh",
         hijack_ips=tuple(str(ip) for ip in upstream.get("hijack_ips") or ()),
+        panel_enabled=bool(panel.get("enabled", False)),
+        panel_port=int(panel.get("port", 8053)),
         local_fallback=bool(upstream.get("local_fallback", True)),
         warp_enabled=bool(warp.get("enabled", False)),
         warp_command=_expand(warp.get("command", "tools/wireproxy/wireproxy.exe"), path.parent),

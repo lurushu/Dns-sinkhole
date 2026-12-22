@@ -15,6 +15,7 @@ import update_lists
 from blocklist import DomainFilter
 from cache import DNSCache
 from dpi_proxy import DPIProxy
+from control import ControlServer
 from config import DEFAULT_CONFIG, Config, load_config
 from server import DNSServer, Resolver
 from storage import QueryStorage
@@ -73,6 +74,8 @@ async def serve(config: Config, hosts: tuple[str, ...], port: int, dpi: bool = F
     if system_proxy:
         install_exit_hooks(system_proxy)
 
+    panel = ControlServer(resolver, config.database_path, config.panel_port) if config.panel_enabled else None
+
     warp = None
     if dpi and config.warp_enabled and config.dpi_socks5:
         warp_config = config.warp_config or default_warp_config()
@@ -95,6 +98,11 @@ async def serve(config: Config, hosts: tuple[str, ...], port: int, dpi: bool = F
         cache.start()
         if warp:
             await warp.start()
+        if panel:
+            try:
+                await panel.start()
+            except OSError as error:  # panel açılamazsa DNS yine çalışmalı
+                log.warning("Panel başlatılamadı: %s", error)
         if dpi_proxy:
             await dpi_proxy.start()
             if system_proxy:
@@ -114,6 +122,8 @@ async def serve(config: Config, hosts: tuple[str, ...], port: int, dpi: bool = F
             await dpi_proxy.stop()
         if warp:
             await warp.stop()
+        if panel:
+            await panel.stop()
         await server.stop()
         await cache.stop()
         forwarder.close()

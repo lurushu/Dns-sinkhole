@@ -59,6 +59,11 @@ warp:
   # Boşsa: Windows'ta %LOCALAPPDATA%\DnsSinkhole\warp\wireproxy.conf (OneDrive dışında)
   config: ""
 
+# Web paneli: http://127.0.0.1:8053 (yalnızca bu bilgisayardan erişilir)
+panel:
+  enabled: true
+  port: 8053
+
 # Göreli yollar bu dosyanın bulunduğu klasöre göredir
 files:
   whitelist: whitelist.txt

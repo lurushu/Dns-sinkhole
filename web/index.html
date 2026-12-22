@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dns-sinkhole</title>
+<style>
+  :root { color-scheme: light dark; --card: color-mix(in srgb, CanvasText 6%, Canvas); --ok: #1a9e5f; --warn: #d9822b; }
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 720px; margin: 32px auto; padding: 0 16px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  #state { font-weight: 600; color: var(--ok); }
+  #state.paused { color: var(--warn); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 20px 0; }
+  .card { background: var(--card); border-radius: 10px; padding: 14px; }
+  .card b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+  button { font: inherit; padding: 8px 14px; margin-right: 8px; border-radius: 8px; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 6px 4px; border-bottom: 1px solid var(--card); overflow-wrap: anywhere; }
+  td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<h1>Dns-sinkhole</h1>
+<p id="state">Yükleniyor…</p>
+<button data-pause="5">5 dk duraklat</button>
+<button data-pause="30">30 dk duraklat</button>
+<button id="resume">Engellemeyi aç</button>
+
+<div class="grid">
+  <div class="card">Toplam sorgu<b id="total">–</b></div>
+  <div class="card">Engellenen<b id="blocked">–</b></div>
+  <div class="card">Engelleme oranı<b id="rate">–</b></div>
+  <div class="card">Önbellek isabeti<b id="cache">–</b></div>
+  <div class="card">Ortalama gecikme<b id="latency">–</b></div>
+</div>
+
+<h2>En çok engellenenler</h2>
+<table id="top"></table>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  function show(data) {
+    const paused = data.paused_for > 0;
+    $("state").className = paused ? "paused" : "";
+    $("state").textContent = paused
+      ? `Engelleme duraklatıldı (${Math.ceil(data.paused_for / 60)} dk kaldı)`
+      : "Engelleme açık";
+    const stats = data.stats;
+    if (!stats) return;
+    $("total").textContent = stats.total.toLocaleString("tr");
+    $("blocked").textContent = stats.blocked.toLocaleString("tr");
+    $("rate").textContent = `%${stats.block_rate.toFixed(1)}`;
+    $("cache").textContent = `%${stats.cache_hit_rate.toFixed(1)}`;
+    $("latency").textContent = `${stats.avg_latency_ms.toFixed(1)} ms`;
+    $("top").replaceChildren(...stats.top_blocked.map(([domain, hits]) => {
+      const row = document.createElement("tr");
+      for (const value of [domain, hits]) row.insertCell().textContent = value;
+      return row;
+    }));
+  }
+
+  async function request(path, method = "GET") {
+    try {
+      const response = await fetch(path, { method, headers: { "X-Sinkhole": "1" } });
+      if (response.ok) show(await response.json());
+    } catch {
+      $("state").textContent = "Sunucuya ulaşılamıyor";
+    }
+  }
+
+  for (const button of document.querySelectorAll("[data-pause]")) {
+    button.onclick = () => request(`/api/pause?minutes=${button.dataset.pause}`, "POST");
+  }
+  $("resume").onclick = () => request("/api/resume", "POST");
+  request("/api/status");
+  setInterval(() => request("/api/status"), 5000);
+</script>
+</body>
+</html>
